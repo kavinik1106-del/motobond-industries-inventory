@@ -1,0 +1,147 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --color-ink: 37 43 53;
+  --color-navy: 16 27 45;
+  --color-steel: 101 112 131;
+  --color-brand: 36 87 214;
+  --color-brand-dark: 29 70 184;
+  --color-surface: 243 245 247;
+  --color-line: 227 231 237;
+  --color-silver: 197 203 211;
+  --color-success: 20 130 96;
+  --color-warning: 185 116 11;
+  --color-danger: 194 58 58;
+  color: rgb(var(--color-ink));
+  background: rgb(var(--color-surface));
+  font-family: Inter, "Aptos", "Segoe UI", Arial, sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background: rgb(var(--color-surface));
+}
+
+@media (min-width: 1024px) {
+  .portal-sidebar.w-64[data-collapsed='true'] {
+    flex-basis: 76px !important;
+    min-width: 76px !important;
+    width: 76px !important;
+  }
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button,
+a,
+input,
+select,
+textarea {
+  outline-offset: 2px;
+}
+
+:focus-visible {
+  outline: 3px solid rgba(36, 87, 214, 0.55);
+}
+
+::selection {
+  color: #FFFFFF;
+  background: #2457D6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-lg border border-line bg-white shadow-card transition-colors duration-200;
+  }
+
+  .field {
+    @apply w-full rounded-md border border-line bg-white px-3.5 py-2.5 text-sm text-ink transition-colors placeholder:text-slate-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15;
+  }
+
+  .label {
+    @apply mb-1.5 block text-xs font-semibold tracking-wide text-ink;
+  }
+
+  .page-title {
+    @apply text-2xl font-bold tracking-tight text-ink md:text-[2rem];
+  }
+
+  .muted {
+    @apply text-sm text-steel;
+  }
+
+  .eyebrow {
+    @apply text-[11px] font-bold uppercase tracking-[0.16em] text-brand;
+  }
+
+  .data-table {
+    @apply w-full border-collapse text-left;
+  }
+
+  .data-table thead {
+    @apply bg-surface text-[11px] font-bold uppercase tracking-[0.1em] text-steel;
+  }
+
+  .data-table th {
+    @apply whitespace-nowrap px-4 py-3.5;
+  }
+
+  .data-table td {
+    @apply px-4 py-3.5 text-sm text-ink;
+  }
+
+  .data-table tbody tr {
+    @apply border-t border-line transition-colors;
+  }
+
+  .data-table tbody tr:hover {
+    @apply bg-surface/70;
+  }
+}
+
+.modal-panel {
+  animation: modal-enter 180ms ease-out both;
+}
+
+@keyframes modal-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}

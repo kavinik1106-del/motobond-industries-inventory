@@ -7,7 +7,9 @@ const connectDB = async () => {
     throw new Error('MONGODB_URI is required');
   }
 
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(mongoUri, {
+  dbName: 'motobond_inventory_dev'
+});
   const connection = mongoose.connection;
   console.log(
     `MongoDB connected: database=${connection.name} host=${connection.host} port=${connection.port} readyState=${connection.readyState}`

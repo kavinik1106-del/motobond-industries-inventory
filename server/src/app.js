@@ -15,12 +15,21 @@ const { notFound, errorHandler } = require('../middleware/errorMiddleware');
 
 const app = express();
 
+const allowedOrigins = [
+  'http://localhost:5173',
+  'https://motobond-industries-inventory-chi.vercel.app'
+];
+
 app.use(helmet());
 app.use(compression());
+
 app.use(cors({
-  origin: process.env.CLIENT_URL || 'http://localhost:5173',
-  credentials: true
+  origin: allowedOrigins,
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'x-client-id', 'x-request-id']
 }));
+
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 

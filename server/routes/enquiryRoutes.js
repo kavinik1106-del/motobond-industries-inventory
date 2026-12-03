@@ -2,6 +2,7 @@ const router = require('express').Router();
 const controller = require('../controllers/enquiryController');
 const validate = require('../middleware/validateMiddleware');
 const requireAdmin = require('../middleware/requireAdmin');
+
 const {
   createEnquiryValidators,
   listEnquiryValidators,

@@ -11,7 +11,7 @@ import './styles.css';
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 5000,
+      staleTime: 30000,
       retry: 1,
       refetchOnWindowFocus: true,
       refetchOnReconnect: true

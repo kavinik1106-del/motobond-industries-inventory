@@ -1,6 +1,8 @@
-require('dotenv').config();
+const path = require('path');
+require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
 const app = require('./app');
 const connectDB = require('../config/db');
+const mongoose = require('mongoose');
 const http = require('http');
 const { Server } = require('socket.io');
 
@@ -22,14 +24,33 @@ io.on('connection', (socket) => {
 const startServer = async () => {
   try {
     await connectDB();
-    httpServer.listen(port, () => {
-      console.log(`Motobond Industries API running on port ${port}`);
-    });
   } catch (error) {
     console.error('Failed to start server:', error.message);
     io.close();
     process.exit(1);
   }
+
+  const handleListenError = (error) => {
+    if (error.code === 'EADDRINUSE') {
+      console.error(`Port ${port} is already in use. Stop the existing Motobond backend instance before starting another.`);
+    } else {
+      console.error('Failed to start server:', error.message);
+    }
+
+    mongoose.disconnect()
+      .catch((disconnectError) => {
+        console.error('Failed to disconnect MongoDB after server startup error:', disconnectError.message);
+      })
+      .finally(() => {
+        process.exitCode = 1;
+      });
+  };
+
+  httpServer.once('error', handleListenError);
+  httpServer.listen(port, () => {
+    httpServer.off('error', handleListenError);
+    console.log(`Motobond Industries API running on port ${port}`);
+  });
 };
 
 startServer();

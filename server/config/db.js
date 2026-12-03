@@ -8,13 +8,16 @@ const connectDB = async () => {
   }
 
   await mongoose.connect(mongoUri);
-  console.log(`MongoDB connected: ${mongoose.connection.host}`);
+  const connection = mongoose.connection;
+  console.log(
+    `MongoDB connected: database=${connection.name} host=${connection.host} port=${connection.port} readyState=${connection.readyState}`
+  );
 
-  mongoose.connection.on('error', (error) => {
+  connection.on('error', (error) => {
     console.error('MongoDB connection error:', error);
   });
 
-  mongoose.connection.on('disconnected', () => {
+  connection.on('disconnected', () => {
     console.warn('MongoDB disconnected');
   });
 };

@@ -8,7 +8,15 @@ const { getPagination, paginatedResponse } = require('../utils/pagination');
 const getSort = require('../utils/sort');
 
 exports.getSummary = asyncHandler(async (req, res) => {
-  const [activeProductCount, totalProductCount, totalVendorCount, rollStats, lowStock] = await Promise.all([
+  const [
+    activeProductCount,
+    totalProductCount,
+    totalVendorCount,
+    rollStats,
+    lowStock,
+    activeProducts,
+    recentMovements
+  ] = await Promise.all([
     Product.countDocuments({ isActive: true }),
     Product.countDocuments(),
     Vendor.countDocuments(),
@@ -26,21 +34,21 @@ exports.getSummary = asyncHandler(async (req, res) => {
     Roll.aggregate([
       { $match: { status: 'AVAILABLE', remainingLength: { $gt: 0 } } },
       { $group: { _id: '$product', availableMetres: { $sum: '$remainingLength' } } }
-    ])
+    ]),
+    Product.find({ isActive: true }).select('_id minStockLevel name sku').lean(),
+    Transaction.find()
+      .populate('product', 'name sku')
+      .populate('roll', 'rollId')
+      .populate('vendor', 'name')
+      .sort({ createdAt: -1 })
+      .limit(10)
+      .lean()
   ]);
 
-  const activeProducts = await Product.find({ isActive: true }).select('_id minStockLevel name sku').lean();
   const stockByProduct = new Map(lowStock.map((item) => [String(item._id), item.availableMetres]));
   const lowStockCount = activeProducts.filter(
     (product) => (stockByProduct.get(String(product._id)) || 0) < product.minStockLevel
   ).length;
-
-  const recentMovements = await Transaction.find()
-    .populate('product', 'name sku')
-    .populate('roll', 'rollId')
-    .populate('vendor', 'name')
-    .sort({ createdAt: -1 })
-    .limit(10);
 
   const stats = rollStats[0] || { availableRollCount: 0, availableMetres: 0, inventoryValue: 0 };
   res.json({
@@ -102,22 +110,25 @@ exports.getLowStock = asyncHandler(async (req, res) => {
 });
 
 exports.getStockByCategory = asyncHandler(async (req, res) => {
-  const data = await Roll.aggregate([
-    { $match: { status: 'AVAILABLE', remainingLength: { $gt: 0 } } },
-    {
-      $lookup: {
-        from: 'products',
-        localField: 'product',
-        foreignField: '_id',
-        as: 'product'
-      }
-    },
-    { $unwind: '$product' },
-    { $match: { 'product.isActive': true } },
-    { $group: { _id: '$product.category', metres: { $sum: '$remainingLength' }, rolls: { $sum: 1 } } },
-    { $sort: { metres: -1 } }
+  const [products, stockByProduct] = await Promise.all([
+    Product.find({ isActive: true }).select('_id category').lean(),
+    Roll.aggregate([
+      { $match: { status: 'AVAILABLE', remainingLength: { $gt: 0 } } },
+      { $group: { _id: '$product', metres: { $sum: '$remainingLength' }, rolls: { $sum: 1 } } }
+    ])
   ]);
-  res.json({ success: true, data: data.map((item) => ({ category: item._id, metres: item.metres, rolls: item.rolls })) });
+  const stockMap = new Map(stockByProduct.map((item) => [String(item._id), item]));
+  const totalsByCategory = new Map();
+  products.forEach((product) => {
+    const stock = stockMap.get(String(product._id));
+    if (!stock) return;
+    const current = totalsByCategory.get(product.category) || { category: product.category, metres: 0, rolls: 0 };
+    current.metres += stock.metres;
+    current.rolls += stock.rolls;
+    totalsByCategory.set(product.category, current);
+  });
+  const data = [...totalsByCategory.values()].sort((first, second) => second.metres - first.metres);
+  res.json({ success: true, data: data.map((item) => ({ category: item.category, metres: item.metres, rolls: item.rolls })) });
 });
 
 exports.getVendorSummary = asyncHandler(async (req, res) => {

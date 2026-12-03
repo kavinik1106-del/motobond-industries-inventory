@@ -163,13 +163,16 @@ function LandingImage({ src, alt, className = '', loading = 'lazy', width = 1200
 
 export default function LandingPage() {
   const toast = useToast();
+  const [loadEnquiryProducts, setLoadEnquiryProducts] = useState(false);
+  const [pendingCategory, setPendingCategory] = useState(null);
   const categoriesQuery = useQuery({
     queryKey: ['dashboard', 'landing-categories'],
     queryFn: async ({ signal }) => (await productService.categories({ signal })).data.data
   });
   const enquiryProductsQuery = useQuery({
     queryKey: ['products', 'active', 'enquiry-form'],
-    queryFn: ({ signal }) => productService.listAll({ active: 'true', sortBy: 'name', sortOrder: 'asc' }, { signal })
+    queryFn: ({ signal }) => productService.listAll({ active: 'true', sortBy: 'name', sortOrder: 'asc' }, { signal }),
+    enabled: loadEnquiryProducts
   });
   const inventoryProductsQuery = useQuery({
     queryKey: ['inventory', 'landing-showcase'],
@@ -209,6 +212,37 @@ export default function LandingPage() {
     window.addEventListener('scroll', updateNavigation, { passive: true });
     return () => window.removeEventListener('scroll', updateNavigation);
   }, []);
+
+  useEffect(() => {
+    const contact = document.getElementById('contact');
+    if (!contact) return undefined;
+    if (typeof IntersectionObserver === 'undefined') {
+      setLoadEnquiryProducts(true);
+      return undefined;
+    }
+
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setLoadEnquiryProducts(true);
+        observer.disconnect();
+      }
+    }, { rootMargin: '320px 0px' });
+    observer.observe(contact);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!pendingCategory || !enquiryProductsQuery.data) return;
+    const product = enquiryProducts.find((item) => pendingCategory.match.some((term) => (
+      `${item.name} ${item.category}`.toLowerCase().includes(term)
+    )));
+    setForm((current) => ({
+      ...current,
+      product: product?._id || '',
+      message: current.message.trim() || `I am interested in ${pendingCategory.name}. Please advise on availability and specifications.`
+    }));
+    setPendingCategory(null);
+  }, [pendingCategory, enquiryProducts, enquiryProductsQuery.data]);
 
   const setField = (field) => (event) => {
     setForm((current) => ({ ...current, [field]: event.target.value }));
@@ -278,14 +312,8 @@ export default function LandingPage() {
     document.getElementById('contact')?.scrollIntoView({ behavior: 'smooth' });
   };
   const requestCategory = (category) => {
-    const product = enquiryProducts.find((item) => category.match.some((term) => (
-      `${item.name} ${item.category}`.toLowerCase().includes(term)
-    )));
-    setForm((current) => ({
-      ...current,
-      product: product?._id || '',
-      message: current.message.trim() || `I am interested in ${category.name}. Please advise on availability and specifications.`
-    }));
+    setPendingCategory(category);
+    setLoadEnquiryProducts(true);
     setCategoryDetail(null);
     setSubmitError('');
     document.getElementById('contact')?.scrollIntoView({ behavior: 'smooth' });
@@ -731,7 +759,7 @@ export default function LandingPage() {
                     </select>
                     {errors.product && <p className="mt-1 text-xs font-medium text-red-600">{errors.product}</p>}
                     {enquiryProductsQuery.error && <p className="mt-1 text-xs font-medium text-red-600">{enquiryProductsQuery.error.message}</p>}
-                    {!enquiryProductsQuery.isLoading && !enquiryProductsQuery.error && !enquiryProducts.length && <p className="mt-1 text-xs text-steel">No active products are currently available.</p>}
+                    {enquiryProductsQuery.data && !enquiryProductsQuery.isLoading && !enquiryProductsQuery.error && !enquiryProducts.length && <p className="mt-1 text-xs text-steel">No active products are currently available.</p>}
                   </div>
                   <Input id="requiredQuantity" label="Required quantity (optional)" type="number" min="0.01" step="any" value={form.requiredQuantity} onChange={setField('requiredQuantity')} error={errors.requiredQuantity} placeholder="e.g. 20" />
                 </div>

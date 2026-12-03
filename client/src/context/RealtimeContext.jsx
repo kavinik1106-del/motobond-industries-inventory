@@ -25,6 +25,20 @@ const eventNames = [
   'enquiry:updated', 'enquiry:statusChanged'
 ];
 
+const queryKeysOnReconnect = [
+  ['products'],
+  ['vendors'],
+  ['inventory'],
+  ['product-inventory'],
+  ['transactions'],
+  ['dashboard'],
+  ['low-stock'],
+  ['vendor-purchases'],
+  ['enquiries'],
+  ['enquiry-stats'],
+  ['notifications']
+];
+
 const socketUrl = () => {
   if (import.meta.env.VITE_SOCKET_URL) return import.meta.env.VITE_SOCKET_URL;
   const apiUrl = import.meta.env.VITE_API_URL || '/api';
@@ -56,12 +70,14 @@ export function RealtimeProvider({ children }) {
     const socket = io(socketUrl(), {
       reconnection: true,
       reconnectionAttempts: Infinity,
-      reconnectionDelay: 500,
-      reconnectionDelayMax: 5000,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 15000,
+      randomizationFactor: 0.5,
       timeout: 10000
     });
     const pendingEvents = new Set();
     let invalidationTimer;
+    let hasConnected = false;
 
     const scheduleInvalidation = (eventName) => {
       const family = eventName.split(':')[0];
@@ -77,7 +93,12 @@ export function RealtimeProvider({ children }) {
 
     const onConnect = () => {
       setStatus('connected');
-      queryClient.invalidateQueries();
+      if (hasConnected) {
+        queryKeysOnReconnect.forEach((queryKey) => {
+          queryClient.invalidateQueries({ queryKey });
+        });
+      }
+      hasConnected = true;
     };
     const onDisconnect = () => setStatus(navigator.onLine ? 'reconnecting' : 'offline');
     const onConnectError = (error) => {

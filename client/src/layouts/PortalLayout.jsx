@@ -22,9 +22,9 @@ export default function PortalLayout({ variant = 'employee' }) {
   const { data: enquiryStats } = useQuery({
     queryKey: ['enquiry-stats'],
     queryFn: async ({ signal }) => (await enquiryService.getStats({ signal })).data.data,
-    enabled: isAdmin
+    enabled: isAdmin && Boolean(enquiryService.getAdminKey())
   });
-  const newEnquiryCount = enquiryStats?.new || 0;
+  const newEnquiryCount = isAdmin && enquiryService.getAdminKey() ? enquiryStats?.new || 0 : 0;
 
   const items = [
     { to: base, label: 'Dashboard', icon: Home, end: true },

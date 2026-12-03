@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, CheckCircle2, Clock3, Download, Eye, Inbox, Mail, MessageSquareText, Phone, Search } from 'lucide-react';
+import { Archive, CheckCircle2, Clock3, Download, Eye, Inbox, LockKeyhole, Mail, MessageSquareText, Phone, Search } from 'lucide-react';
 import Badge from '../../components/Badge';
 import Button from '../../components/Button';
 import Card from '../../components/Card';
@@ -40,6 +40,9 @@ const isFollowUpOverdue = (value) => value
 export default function EnquiriesPage() {
   const toast = useToast();
   const queryClient = useQueryClient();
+  const [adminKey, setAdminKey] = useState(() => enquiryService.getAdminKey());
+  const [accessKeyInput, setAccessKeyInput] = useState('');
+  const [accessError, setAccessError] = useState('');
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search);
   const [status, setStatus] = useState('');
@@ -64,6 +67,8 @@ export default function EnquiriesPage() {
   };
   const enquiriesQuery = useQuery({
     queryKey: ['enquiries', 'list', listParams],
+    enabled: Boolean(adminKey),
+    retry: (failureCount, error) => error.status !== 401 && failureCount < 3,
     queryFn: async ({ signal }) => {
       const response = await enquiryService.list(listParams, { signal });
       if (!Array.isArray(response.data.data) || !response.data.pagination) {
@@ -74,13 +79,33 @@ export default function EnquiriesPage() {
   });
   const statsQuery = useQuery({
     queryKey: ['enquiry-stats'],
+    enabled: Boolean(adminKey),
+    retry: (failureCount, error) => error.status !== 401 && failureCount < 3,
     queryFn: async ({ signal }) => (await enquiryService.getStats({ signal })).data.data
   });
   const detailQuery = useQuery({
     queryKey: ['enquiries', 'detail', selectedId],
+    enabled: Boolean(adminKey && selectedId),
+    retry: (failureCount, error) => error.status !== 401 && failureCount < 3,
     queryFn: async ({ signal }) => (await enquiryService.get(selectedId, { signal })).data.data,
-    enabled: Boolean(selectedId)
   });
+
+  const clearAdminAccess = useCallback((message) => {
+    enquiryService.clearAdminKey();
+    setAdminKey('');
+    setAccessKeyInput('');
+    setAccessError(message);
+    setSelectedId('');
+    queryClient.removeQueries({ queryKey: ['enquiries'] });
+    queryClient.removeQueries({ queryKey: ['enquiry-stats'] });
+    queryClient.removeQueries({ queryKey: ['dashboard', 'admin-enquiries'] });
+  }, [queryClient]);
+
+  useEffect(() => {
+    const unauthorized = [enquiriesQuery.error, statsQuery.error, detailQuery.error]
+      .some((error) => error?.status === 401);
+    if (unauthorized) clearAdminAccess('That admin access key was not accepted. Please try again.');
+  }, [enquiriesQuery.error, statsQuery.error, detailQuery.error, clearAdminAccess]);
 
   const selectedEnquiry = detailQuery.data;
   useEffect(() => {
@@ -97,13 +122,20 @@ export default function EnquiriesPage() {
     queryClient.invalidateQueries({ queryKey: ['enquiries'] });
     queryClient.invalidateQueries({ queryKey: ['enquiry-stats'] });
   };
+  const handleAdminError = (error) => {
+    if (error.status === 401) {
+      clearAdminAccess('That admin access key was not accepted. Please try again.');
+      return;
+    }
+    toast.error(error.message);
+  };
   const statusMutation = useMutation({
     mutationFn: ({ id, nextStatus }) => enquiryService.updateStatus(id, nextStatus),
     onSuccess: () => {
       toast.success('Enquiry status updated.');
       refreshEnquiries();
     },
-    onError: (error) => toast.error(error.message)
+    onError: handleAdminError
   });
   const notesMutation = useMutation({
     mutationFn: ({ id, notes }) => enquiryService.updateNotes(id, notes),
@@ -111,7 +143,7 @@ export default function EnquiriesPage() {
       toast.success('Internal notes saved.');
       refreshEnquiries();
     },
-    onError: (error) => toast.error(error.message)
+    onError: handleAdminError
   });
   const followUpMutation = useMutation({
     mutationFn: ({ id, followUpAt }) => enquiryService.updateFollowUp(id, followUpAt || null),
@@ -119,7 +151,7 @@ export default function EnquiriesPage() {
       toast.success('Follow-up date saved.');
       refreshEnquiries();
     },
-    onError: (error) => toast.error(error.message)
+    onError: handleAdminError
   });
 
   const exportEnquiries = async () => {
@@ -134,9 +166,51 @@ export default function EnquiriesPage() {
       window.setTimeout(() => URL.revokeObjectURL(url), 0);
       toast.success('Enquiry CSV export downloaded.');
     } catch (error) {
-      toast.error(error.message);
+      handleAdminError(error);
     }
   };
+
+  const submitAdminKey = (event) => {
+    event.preventDefault();
+    if (!accessKeyInput.trim()) {
+      setAccessError('Enter the admin access key to view enquiries.');
+      return;
+    }
+    enquiryService.setAdminKey(accessKeyInput.trim());
+    setAdminKey(accessKeyInput.trim());
+    setAccessKeyInput('');
+    setAccessError('');
+  };
+
+  if (!adminKey) {
+    return (
+      <>
+        <Helmet><title>Enquiries | Motobond Industries</title></Helmet>
+        <div className="mx-auto max-w-xl">
+          <Card className="p-6 sm:p-8">
+            <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50 text-brand">
+              <LockKeyhole className="h-6 w-6" />
+            </div>
+            <h1 className="page-title">Enquiry management access</h1>
+            <p className="muted mt-2">Enter the admin access key to view and manage customer enquiries.</p>
+            <form className="mt-6 space-y-4" onSubmit={submitAdminKey}>
+              <Input
+                id="enquiry-admin-key"
+                label="Admin access key"
+                type="password"
+                autoComplete="current-password"
+                value={accessKeyInput}
+                onChange={(event) => setAccessKeyInput(event.target.value)}
+                required
+              />
+              {accessError && <p className="text-sm font-medium text-danger" role="alert">{accessError}</p>}
+              <Button type="submit"><LockKeyhole className="h-4 w-4" /> Unlock enquiries</Button>
+            </form>
+          </Card>
+        </div>
+      </>
+    );
+  }
 
   const enquiries = enquiriesQuery.data?.data || [];
   const pagination = enquiriesQuery.data?.pagination;
@@ -158,9 +232,12 @@ export default function EnquiriesPage() {
           <h1 className="page-title mt-2">Enquiry management</h1>
           <p className="muted mt-1">Review product requests and keep customer responses coordinated.</p>
         </div>
-        <Button type="button" variant="secondary" onClick={exportEnquiries} disabled={enquiriesQuery.isLoading}>
-          <Download className="h-4 w-4" /> Export CSV
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="secondary" onClick={() => clearAdminAccess('')}><LockKeyhole className="h-4 w-4" /> Lock enquiries</Button>
+          <Button type="button" variant="secondary" onClick={exportEnquiries} disabled={enquiriesQuery.isLoading}>
+            <Download className="h-4 w-4" /> Export CSV
+          </Button>
+        </div>
       </div>
 
       <div className="mb-3 flex flex-wrap items-end justify-between gap-2">

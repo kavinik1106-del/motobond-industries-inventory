@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BarChart3, Boxes, Building2, ClipboardList, IndianRupee, Package, TriangleAlert } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Link } from 'react-router-dom';
@@ -38,24 +38,24 @@ const getDefaultDateRange = () => {
 };
 
 export default function AdminDashboard() {
+  const queryClient = useQueryClient();
+  const [hasEnquiryAccess, setHasEnquiryAccess] = useState(() => Boolean(enquiryService.getAdminKey()));
+  const [enquiryAccessMessage, setEnquiryAccessMessage] = useState('');
   const [dateRange, setDateRange] = useState(getDefaultDateRange);
   const [appliedDateRange, setAppliedDateRange] = useState(getDefaultDateRange);
   const invalidDateRange = Boolean(dateRange.from && dateRange.to && dateRange.from > dateRange.to);
   const { data, isLoading: loading, error, refetch } = useQuery({
     queryKey: ['dashboard', 'admin', 'enterprise-overview-v2', appliedDateRange],
     queryFn: async ({ signal }) => {
-      const [summaryResponse, categoryResponse, movementResponse, lowStockResponse, vendorResponse, enquiryStatsResponse, enquiriesResponse] = await Promise.all([
+      const [summaryResponse, categoryResponse, movementResponse, lowStockResponse, vendorResponse] = await Promise.all([
         dashboardService.summary({ signal }),
         dashboardService.categories({ signal }),
         dashboardService.movements(appliedDateRange, { signal }),
         dashboardService.lowStock({ limit: 100 }, { signal }),
-        dashboardService.vendors({ signal }),
-        enquiryService.getStats({ signal }),
-        enquiryService.list({ page: 1, limit: 5, sort: 'newest' }, { signal })
+        dashboardService.vendors({ signal })
       ]);
       const summary = summaryResponse.data.data;
-      const enquiryRows = enquiriesResponse.data.data;
-      if (!Array.isArray(summary.recentMovements) || !Array.isArray(enquiryRows)) {
+      if (!Array.isArray(summary.recentMovements)) {
         throw new Error('Dashboard data was incomplete. Please retry the request.');
       }
       const monthly = new Map();
@@ -76,17 +76,48 @@ export default function AdminDashboard() {
         categories: categoryResponse.data.data,
         movements: [...monthly.values()],
         lowStock: lowStockResponse.data.data,
-        vendors: vendorResponse.data.data,
-        enquiryStats: enquiryStatsResponse.data.data,
-        enquiries: enquiryRows
+        vendors: vendorResponse.data.data
       };
     }
   });
 
+  const enquiriesQuery = useQuery({
+    queryKey: ['dashboard', 'admin-enquiries'],
+    enabled: hasEnquiryAccess,
+    retry: (failureCount, queryError) => queryError.status !== 401 && failureCount < 3,
+    queryFn: async ({ signal }) => {
+      const [statsResponse, enquiriesResponse] = await Promise.all([
+        enquiryService.getStats({ signal }),
+        enquiryService.list({ page: 1, limit: 5, sort: 'newest' }, { signal })
+      ]);
+      const stats = statsResponse.data.data;
+      const enquiries = enquiriesResponse.data.data;
+      if (!stats || typeof stats.total !== 'number' || !Array.isArray(enquiries)) {
+        throw new Error('Enquiry data was incomplete. Please retry the request.');
+      }
+      return {
+        stats,
+        enquiries
+      };
+    }
+  });
+
+  useEffect(() => {
+    if (enquiriesQuery.error?.status !== 401) return;
+    enquiryService.clearAdminKey();
+    setHasEnquiryAccess(false);
+    setEnquiryAccessMessage('Admin access was not accepted. Unlock enquiries again to view customer enquiry data.');
+    queryClient.removeQueries({ queryKey: ['dashboard', 'admin-enquiries'] });
+    queryClient.removeQueries({ queryKey: ['enquiries'] });
+    queryClient.removeQueries({ queryKey: ['enquiry-stats'] });
+  }, [enquiriesQuery.error, queryClient]);
+
   if (loading || (!data && !error)) return <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{[1, 2, 3, 4].map((item) => <SkeletonCard key={item} />)}</div>;
   if (error || !data) return <ErrorState message={error?.message || 'Dashboard data is currently unavailable.'} onRetry={refetch} />;
 
-  const { summary, categories, movements, lowStock, vendors, enquiryStats, enquiries } = data;
+  const { summary, categories, movements, lowStock, vendors } = data;
+  const enquiryStats = hasEnquiryAccess ? enquiriesQuery.data?.stats : undefined;
+  const enquiries = hasEnquiryAccess ? enquiriesQuery.data?.enquiries || [] : [];
 
   const cards = [
     { label: 'Total products', value: summary.totalProductCount, detail: `${summary.activeProductCount} active`, icon: Package, tone: 'text-blue-700 bg-blue-50' },
@@ -94,7 +125,15 @@ export default function AdminDashboard() {
     { label: 'Available stock', value: `${Number(summary.availableMetres).toLocaleString()} m`, detail: 'Across active rolls', icon: BarChart3, tone: 'text-blue-700 bg-blue-50' },
     { label: 'Low-stock products', value: summary.lowStockCount, detail: 'Below minimum level', icon: TriangleAlert, tone: summary.lowStockCount ? 'text-amber-700 bg-amber-50' : 'text-emerald-700 bg-emerald-50' },
     { label: 'Total vendors', value: summary.totalVendorCount, detail: 'Registered suppliers', icon: Building2, tone: 'text-indigo-700 bg-indigo-50' },
-    { label: 'Customer enquiries', value: enquiryStats.total, detail: `${enquiryStats.new} awaiting review`, icon: ClipboardList, tone: 'text-blue-700 bg-blue-50' },
+    {
+      label: 'Customer enquiries',
+      value: enquiryStats?.total ?? (enquiriesQuery.error ? 'Unavailable' : 'Locked'),
+      detail: enquiryStats
+        ? `${enquiryStats.new} awaiting review`
+        : enquiryAccessMessage || enquiriesQuery.error?.message || 'Open Enquiries to unlock customer enquiry data',
+      icon: ClipboardList,
+      tone: 'text-blue-700 bg-blue-50'
+    },
     { label: 'Inventory value', value: `₹${Number(summary.inventoryValue).toLocaleString()}`, detail: 'Remaining stock value', icon: IndianRupee, tone: 'text-slate-700 bg-slate-100' }
   ];
 
